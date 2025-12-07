@@ -1,5 +1,6 @@
 import type { FaceLandmarks, FaceFeatures, AnimalMatch } from '../types'
 import { animalProfiles } from '../data/animalProfiles'
+import type { EmbeddingsData } from '../data/embeddingLoader'
 
 /**
  * Calculate distance between two points
@@ -12,17 +13,12 @@ function distance(p1: { x: number; y: number }, p2: { x: number; y: number }): n
  * Extract normalized facial features from landmarks
  */
 function extractFeatures(landmarks: FaceLandmarks): FaceFeatures {
-    // Calculate face dimensions
     const faceWidth = distance(landmarks.jawLeft, landmarks.jawRight)
     const faceHeight = distance(landmarks.foreheadTop, landmarks.chinBottom)
 
-    // Eye distance (normalized by face width)
     const eyeDistance = distance(landmarks.leftEye, landmarks.rightEye) / faceWidth
-
-    // Face width to height ratio
     const faceWidthHeightRatio = faceWidth / faceHeight
 
-    // Eye to nose distance ratio (how high the eyes are)
     const eyeCenterY = (landmarks.leftEye.y + landmarks.rightEye.y) / 2
     const eyeToNoseDistance = distance(
         { x: (landmarks.leftEye.x + landmarks.rightEye.x) / 2, y: eyeCenterY },
@@ -30,22 +26,16 @@ function extractFeatures(landmarks: FaceLandmarks): FaceFeatures {
     )
     const eyeToNoseRatio = eyeToNoseDistance / faceHeight
 
-    // Mouth width ratio
     const mouthWidth = distance(landmarks.mouthLeft, landmarks.mouthRight)
     const mouthWidthRatio = mouthWidth / faceWidth
 
-    // Face roundness (approximation based on width/height and jaw width)
     const upperFaceWidth = distance(landmarks.leftEye, landmarks.rightEye)
-    const lowerFaceWidth = distance(landmarks.mouthLeft, landmarks.mouthRight)
     const faceRoundness = Math.min(1, Math.max(0,
         (faceWidthHeightRatio - 0.7) / 0.6 * 0.5 +
         (upperFaceWidth / faceWidth) * 0.5
     ))
 
-    // Eye size estimation (based on proportion of face)
     const eyeSize = Math.min(1, eyeDistance * 2.5)
-
-    // Nose position (vertical position relative to face)
     const nosePosition = (landmarks.nose.y - landmarks.foreheadTop.y) / faceHeight
 
     return {
@@ -60,9 +50,32 @@ function extractFeatures(landmarks: FaceLandmarks): FaceFeatures {
 }
 
 /**
- * Calculate cosine similarity between two feature vectors
+ * Calculate cosine similarity between two vectors
  */
-function cosineSimilarity(features1: FaceFeatures, features2: FaceFeatures): number {
+export function cosineSimilarity(vec1: number[], vec2: number[]): number {
+    if (vec1.length !== vec2.length || vec1.length === 0) {
+        return 0
+    }
+
+    let dotProduct = 0
+    let norm1 = 0
+    let norm2 = 0
+
+    for (let i = 0; i < vec1.length; i++) {
+        dotProduct += vec1[i] * vec2[i]
+        norm1 += vec1[i] * vec1[i]
+        norm2 += vec2[i] * vec2[i]
+    }
+
+    if (norm1 === 0 || norm2 === 0) return 0
+
+    return dotProduct / (Math.sqrt(norm1) * Math.sqrt(norm2))
+}
+
+/**
+ * Calculate feature-based similarity between face features and animal profile
+ */
+function featureSimilarity(features1: FaceFeatures, features2: FaceFeatures): number {
     const keys: (keyof FaceFeatures)[] = [
         'eyeDistance',
         'faceWidthHeightRatio',
@@ -73,7 +86,6 @@ function cosineSimilarity(features1: FaceFeatures, features2: FaceFeatures): num
         'nosePosition'
     ]
 
-    // Weights for each feature (adjust importance)
     const weights: Record<keyof FaceFeatures, number> = {
         eyeDistance: 1.2,
         faceWidthHeightRatio: 1.5,
@@ -104,14 +116,16 @@ function cosineSimilarity(features1: FaceFeatures, features2: FaceFeatures): num
 }
 
 /**
- * Match face landmarks to animals and return sorted matches
+ * Match face to animals using feature-based matching (fallback)
  */
-export function matchAnimal(landmarks: FaceLandmarks): AnimalMatch[] {
+export function matchAnimal(faceData: { landmarks: FaceLandmarks; embedding?: number[] } | FaceLandmarks): AnimalMatch[] {
+    // Get landmarks (either directly or from FaceEmbedding)
+    const landmarks = 'landmarks' in faceData ? faceData.landmarks : faceData
     const userFeatures = extractFeatures(landmarks)
 
     // Calculate similarity with each animal
     const matches: AnimalMatch[] = animalProfiles.map(animal => {
-        const similarity = cosineSimilarity(userFeatures, animal.features)
+        const similarity = featureSimilarity(userFeatures, animal.features)
 
         // Convert similarity to percentage (0.8-1.0 range maps to 60-100%)
         const percentage = Math.round(
@@ -128,8 +142,7 @@ export function matchAnimal(landmarks: FaceLandmarks): AnimalMatch[] {
     // Sort by score descending
     matches.sort((a, b) => b.score - a.score)
 
-    // Add some randomness to make it less predictable but keep top match stable
-    // Slightly shuffle animals with similar scores
+    // Add slight randomness to similar scores
     for (let i = 1; i < matches.length - 1; i++) {
         if (Math.abs(matches[i].score - matches[i + 1].score) < 0.02) {
             if (Math.random() > 0.5) {
@@ -139,4 +152,61 @@ export function matchAnimal(landmarks: FaceLandmarks): AnimalMatch[] {
     }
 
     return matches
+}
+
+/**
+ * Match face embedding against AFHQ embeddings
+ */
+export function matchAnimalWithEmbeddings(
+    userEmbedding: number[],
+    embeddingsData: EmbeddingsData
+): { category: 'cat' | 'dog' | 'wildlife'; similarity: number; sampleIndex: number }[] {
+    const results: { category: 'cat' | 'dog' | 'wildlife'; similarity: number; sampleIndex: number }[] = []
+
+    for (const category of ['cat', 'dog', 'wildlife'] as const) {
+        const categoryEmbeddings = embeddingsData[category].embeddings
+        let maxSimilarity = 0
+        let bestIndex = 0
+
+        for (let i = 0; i < categoryEmbeddings.length; i++) {
+            const similarity = cosineSimilarity(userEmbedding, categoryEmbeddings[i])
+            if (similarity > maxSimilarity) {
+                maxSimilarity = similarity
+                bestIndex = i
+            }
+        }
+
+        results.push({
+            category,
+            similarity: maxSimilarity,
+            sampleIndex: bestIndex
+        })
+    }
+
+    // Sort by similarity descending
+    results.sort((a, b) => b.similarity - a.similarity)
+
+    return results
+}
+
+/**
+ * Get the animal profile that best matches a category
+ */
+export function getCategoryProfile(category: 'cat' | 'dog' | 'wildlife') {
+    const categoryMap: Record<string, string[]> = {
+        cat: ['cat'],
+        dog: ['dog'],
+        wildlife: ['fox', 'lion', 'tiger', 'wolf']
+    }
+
+    const matchingIds = categoryMap[category]
+    const matchingProfiles = animalProfiles.filter(p => matchingIds.includes(p.id))
+
+    // Return a random matching profile for wildlife, or the specific one for cat/dog
+    if (matchingProfiles.length > 0) {
+        const randomIndex = Math.floor(Math.random() * matchingProfiles.length)
+        return matchingProfiles[randomIndex]
+    }
+
+    return animalProfiles[0] // Fallback
 }

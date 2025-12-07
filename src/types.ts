@@ -1,5 +1,4 @@
 export interface FaceLandmarks {
-    // Key facial feature points extracted from detection
     leftEye: { x: number; y: number }
     rightEye: { x: number; y: number }
     nose: { x: number; y: number }
@@ -21,10 +20,16 @@ export interface FaceFeatures {
     nosePosition: number
 }
 
+export interface FaceEmbedding {
+    landmarks: FaceLandmarks
+    embedding: number[]
+}
+
 export interface AnimalProfile {
     id: string
     name: string
     emoji: string
+    imageUrl?: string
     traits: string[]
     features: FaceFeatures
     description: string

@@ -3,10 +3,11 @@ import type { AnimalMatch } from '../types'
 interface ResultsProps {
     matches: AnimalMatch[]
     capturedImage: string | null
+    matchedAnimalImage?: string | null
     onRetry: () => void
 }
 
-export function Results({ matches, capturedImage, onRetry }: ResultsProps) {
+export function Results({ matches, capturedImage, matchedAnimalImage, onRetry }: ResultsProps) {
     const topMatch = matches[0]
     const otherMatches = matches.slice(1, 4)
 
@@ -26,16 +27,46 @@ export function Results({ matches, capturedImage, onRetry }: ResultsProps) {
                     />
                     <span className="comparison__arrow">→</span>
                     <div className="comparison__animal">
-                        {topMatch.animal.emoji}
+                        {matchedAnimalImage ? (
+                            <img
+                                src={matchedAnimalImage}
+                                alt={topMatch.animal.name}
+                                className="comparison__animal-image"
+                                onError={(e) => {
+                                    // Fallback to emoji if image fails to load
+                                    (e.target as HTMLImageElement).style.display = 'none'
+                                    const parent = (e.target as HTMLImageElement).parentElement
+                                    if (parent) {
+                                        const emojiSpan = document.createElement('span')
+                                        emojiSpan.className = 'comparison__emoji'
+                                        emojiSpan.textContent = topMatch.animal.emoji
+                                        parent.appendChild(emojiSpan)
+                                    }
+                                }}
+                            />
+                        ) : (
+                            <span className="comparison__emoji">{topMatch.animal.emoji}</span>
+                        )}
                     </div>
                 </div>
             )}
 
             <div className="animal-card glass-card">
                 <div className="animal-card__image-container">
-                    <div className="animal-card__emoji">
-                        {topMatch.animal.emoji}
-                    </div>
+                    {matchedAnimalImage ? (
+                        <img
+                            src={matchedAnimalImage}
+                            alt={topMatch.animal.name}
+                            className="animal-card__image"
+                            onError={(e) => {
+                                (e.target as HTMLImageElement).style.display = 'none'
+                            }}
+                        />
+                    ) : (
+                        <div className="animal-card__emoji">
+                            {topMatch.animal.emoji}
+                        </div>
+                    )}
                     <span className="animal-card__score">{topMatch.percentage}%</span>
                 </div>
 

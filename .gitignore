@@ -1,2 +1,4 @@
 node_modules
 dist
+scripts/afhq_data
+scripts/output_embeddings

@@ -4,10 +4,11 @@ interface CameraProps {
     onCapture: (imageData: string, canvas: HTMLCanvasElement) => void
     isLoading: boolean
     loadingProgress: number
+    loadingStatus?: string
     error: string | null
 }
 
-export function Camera({ onCapture, isLoading, loadingProgress, error }: CameraProps) {
+export function Camera({ onCapture, isLoading, loadingProgress, loadingStatus, error }: CameraProps) {
     const videoRef = useRef<HTMLVideoElement>(null)
     const canvasRef = useRef<HTMLCanvasElement>(null)
     const [isVideoReady, setIsVideoReady] = useState(false)
@@ -146,7 +147,7 @@ export function Camera({ onCapture, isLoading, loadingProgress, error }: CameraP
             {isLoading && (
                 <div className="glass-card loading">
                     <div className="loading__spinner" />
-                    <p className="loading__text">Loading AI model... {Math.round(loadingProgress)}%</p>
+                    <p className="loading__text">{loadingStatus || 'Loading AI...'} {Math.round(loadingProgress)}%</p>
                     <div className="loading__progress">
                         <div
                             className="loading__progress-bar"
